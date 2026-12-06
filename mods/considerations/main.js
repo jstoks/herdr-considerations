@@ -277,7 +277,7 @@ export default class Considerations extends View {
 
   button(id, label, t, onClick, { primary = false, quiet = false, busy = false } = {}) {
     if (busy) onClick = () => {};
-    return div().id(id).px(10).h(24).flex_none().flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
+    return div().id(id).px(10).h(24).flex_none().flex().items_center().rounded(5).text_size(12).cursor_pointer()
       .border_1().border_color(primary ? t.solid : t.border)
       .when(primary, el => el.bg(t.solid))
       .text_color(primary ? t.solid_foreground : quiet ? t.muted : t.foreground)
@@ -301,21 +301,21 @@ export default class Considerations extends View {
         .on_click((_e, cx) => this.toggle(item, cx))
         // The mark toggles open and done; a skipped point goes back to open.
         .child(div().id(`${id}-mark`).size(18).mt(1).flex_none().flex().items_center().justify_center().text_color(markColor).cursor_pointer()
-          .when(item.status === "open", el => el.rounded_full().border_1().border_color(t.muted).text_size(10.5).font_semibold())
+          .when(item.status === "open", el => el.rounded_full().border_1().border_color(t.muted).text_size(11).font_semibold())
           .hover(s => s.text_color(t.foreground).border_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); this.setStatus(item, item.status === "open" ? "done" : "open", cx); })
           .child(mark))
         .child(div().flex_1().min_w(0).text_color(resolved ? t.dim : t.foreground).child(item.title))
-        .when(item.status === "skip", el => el.child(div().flex_none().text_size(11).text_color(t.dim).child("skip")))
-        .when(!open && typed, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child("draft"))))
+        .when(item.status === "skip", el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child("skip")))
+        .when(!open && typed, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child("draft"))))
       .when(open, el => el
-        .when(Boolean(item.summary), el => el.child(div().pl(24).text_size(12.5).text_color(t.muted)
+        .when(Boolean(item.summary), el => el.child(div().pl(24).text_size(13).text_color(t.muted)
           .child(TextView.markdown(`${id}-summary`, item.summary).selectable(true))))
         .when(Boolean(item.resolution), el => el.child(v_flex().ml(24).pl(8).gap(2).border_l(2).border_color(t.done)
-          .child(div().text_size(11).font_semibold().text_color(t.done).child("Resolution"))
-          .child(div().text_size(12.5).text_color(t.foreground).child(TextView.markdown(`${id}-resolution`, item.resolution).selectable(true)))))
+          .child(div().text_size(11.5).font_semibold().text_color(t.done).child("Resolution"))
+          .child(div().text_size(13).text_color(t.foreground).child(TextView.markdown(`${id}-resolution`, item.resolution).selectable(true)))))
         .when(Boolean(input), el => el.child(v_flex().pl(24).gap(6)
-          .child(Input.new(input).w_full().h(28).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12.5).text_color(t.foreground))
+          .child(Input.new(input).w_full().h(28).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
           .child(h_flex().gap(6).items_center()
             .when(item.status !== "done", el => el.child(this.button(`${id}-skip`, item.status === "skip" ? "Unskip" : "Skip", t,
               cx => this.setStatus(item, item.status === "skip" ? "open" : "skip", cx), { quiet: true })))
@@ -331,7 +331,7 @@ export default class Considerations extends View {
       .hover(s => s.bg(t.hover))
       .on_click(() => { closeOverlay(props().overlay); run(command, {}); })
       .child(label);
-    return v_flex().id("considerations-menu").size_full().p(4).bg(t.popover).text_color(t.foreground).text_size(13)
+    return v_flex().id("considerations-menu").size_full().p(4).bg(t.popover).text_color(t.foreground).text_size(13.5)
       .child(item("menu-cancel", "Cancel considerations…", "considerations.cancel-ask"));
   }
 
@@ -345,12 +345,12 @@ export default class Considerations extends View {
       : !this.context?.folder ? "No folder"
       : this.absent || !this.items.length ? "No considerations here. Run /considerations in Claude to add the last list, or start one below."
       : null;
-    return v_flex().id("considerations").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    return v_flex().id("considerations").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(14)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Considerations"))
-        .when(this.items.length > 0, el => el.child(div().text_size(12).text_color(t.dim).child(`${open} open · ${this.items.length}`)))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(where))
+        .when(this.items.length > 0, el => el.child(div().text_size(12.5).text_color(t.dim).child(`${open} open · ${this.items.length}`)))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(where))
         .when(this.items.length > 0, el => el.child(div().id("considerations-more").w(24).h(24).flex_none().flex().items_center().justify_center()
           .rounded(5).cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
           // Open below the button, right edges aligned: the default (at the pointer) covers it.
@@ -362,13 +362,13 @@ export default class Considerations extends View {
           .child("⋯"))))
       .child(v_flex().id("considerations-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(2)
         .children(this.items.map(item => this.row(item, t)))
-        .when(Boolean(empty) && (this.error || !this.items.length), el => el.child(div().p(8).w_full().text_size(12).text_color(this.error ? t.blocked : t.dim).child(empty))))
+        .when(Boolean(empty) && (this.error || !this.items.length), el => el.child(div().p(8).w_full().text_size(12.5).text_color(this.error ? t.blocked : t.dim).child(empty))))
       .when(Boolean(this.context?.folder), el => el.child(v_flex().flex_none().px(12).py(8).gap(6).border_t(1).border_color(t.border)
         .child(h_flex().gap(6).items_center()
-          .child(Input.new(this.adding).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12.5).text_color(t.foreground))
+          .child(Input.new(this.adding).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
           .when(Boolean(this.adding.value().trim()), el => el.child(this.button("considerations-add", "Discuss", t, cx => this.add(cx), { primary: true, busy: Boolean(this.sending) }))))
         // Wraps, never truncates, so a whole error is readable.
-        .when(Boolean(this.note?.text) || this.items.length > 0, el => el.child(div().w_full().text_size(11.5).text_color(this.note?.error ? t.blocked : t.dim)
+        .when(Boolean(this.note?.text) || this.items.length > 0, el => el.child(div().w_full().text_size(12).text_color(this.note?.error ? t.blocked : t.dim)
           .child(this.note?.text ?? "Click a point to expand")))));
   }
 }

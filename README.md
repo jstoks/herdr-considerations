@@ -62,7 +62,7 @@ This copies the mod into `~/.config/herdr-app/mods/considerations/` and links th
 2. Add the panel to a personal layout (clone a shipped one first), for example as a column after the main tab block:
 
    ```json
-   { "id": "considerations", "type": "block", "content": { "mod": "considerations" }, "size": { "px": 320 }, "min": 240, "max": 640 }
+   { "id": "considerations", "type": "block", "content": { "mod": "considerations" }, "size": { "px": 400 }, "min": 240, "max": 640 }
    ```
 
 Check it with `herdr-app check ~/.config/herdr-app/mods/considerations`.
