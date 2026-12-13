@@ -33,10 +33,11 @@ export function parse(name, text) {
 }
 
 // Change status (and updated) in the frontmatter, adding either line if missing.
-// today is the date for updated, as YYYY-MM-DD.
+// today is the date for updated, as YYYY-MM-DD. Lines it writes end as the file's first line does.
 export function withStatus(text, status, today) {
+  const eol = text.match(/\r?\n/)?.[0] ?? "\n";
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) return `---\nstatus: ${status}\nupdated: ${today}\n---\n\n${text}`;
+  if (!m) return ["---", `status: ${status}`, `updated: ${today}`, "---", "", text].join(eol);
   let lines = m[1].split(/\r?\n/), hasStatus = false, hasUpdated = false;
   lines = lines.map(line => {
     if (/^status\s*:/.test(line)) { hasStatus = true; return `status: ${status}`; }
@@ -45,7 +46,7 @@ export function withStatus(text, status, today) {
   });
   if (!hasStatus) lines.push(`status: ${status}`);
   if (!hasUpdated) lines.push(`updated: ${today}`);
-  return `---\n${lines.join("\n")}\n---` + text.slice(m[0].length);
+  return ["---", ...lines, "---"].join(eol) + text.slice(m[0].length);
 }
 
 // The folder that holds a folder's points.

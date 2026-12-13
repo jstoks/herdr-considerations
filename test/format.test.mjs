@@ -129,8 +129,11 @@ test("withStatus output parses back with the new status and date", () => {
   }
 });
 
-test("withStatus on a CRLF file keeps each line's text and the body as is, with LF in the frontmatter", () => {
-  // Today's behaviour, kept: the frontmatter is rejoined with \n, the body after it is untouched.
+test("withStatus on a CRLF file keeps CRLF in the frontmatter too", () => {
   const text = "---\r\ntitle: T\r\nstatus: open\r\n---\r\n\r\nBody\r\n";
-  assert.equal(withStatus(text, "skip", DAY), "---\ntitle: T\nstatus: skip\nupdated: 2026-12-13\n---\r\n\r\nBody\r\n");
+  assert.equal(withStatus(text, "skip", DAY), "---\r\ntitle: T\r\nstatus: skip\r\nupdated: 2026-12-13\r\n---\r\n\r\nBody\r\n");
+});
+
+test("withStatus adds CRLF frontmatter to a CRLF file without frontmatter", () => {
+  assert.equal(withStatus("Note\r\n", "done", DAY), "---\r\nstatus: done\r\nupdated: 2026-12-13\r\n---\r\n\r\nNote\r\n");
 });
