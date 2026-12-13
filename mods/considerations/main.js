@@ -56,11 +56,12 @@ export default class Considerations extends View {
         cx.notify();
       }
     });
-    const visible = () => window()?.visible !== false;
+    // Location changes reach the source through render, which Herdr reruns when spaces,
+    // panes or focus change (and when the window shows again).
     this.source = folderSource({
-      exec, watchFolder, onChange, visible,
-      // The poll also catches a location change that came without a render.
-      every: (ms, fn) => cx.timer.every(ms, () => { if (visible()) this.source?.show(location()); fn(); }),
+      exec, watchFolder, onChange,
+      visible: () => window()?.visible !== false,
+      every: (ms, fn) => cx.timer.every(ms, () => fn()), // called once, here, by folderSource
     });
     this.source.show(location());
     // The confirm dialog runs "considerations.cancel" when the user agrees.
