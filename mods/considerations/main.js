@@ -4,10 +4,9 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
 import { spaces, panes, agents, focused, exec, run, writeTextFile, theme, window, checking, props, openOverlay, closeOverlay, nextCommand, watchFolder } from "herdr";
-import { withStatus, pointDir, folderSource } from "./points.js";
+import { withStatus, pointDir, folderSource, emptyState, errorText } from "./points.js";
 
 const MENU_W = 210;
-const NO_STATE = { folder: null, on: null, items: [], absent: true, error: null };
 
 function location() {
   // The focused pane's folder, as the Files panel does: a space's folder is only where new
@@ -81,16 +80,14 @@ export default class Considerations extends View {
   async close() { this.source?.stop(); }
 
   // What the panel shows; empty while `herdr-app check` loads the mod (no source then).
-  get state() { return this.source?.state ?? NO_STATE; }
-
-  dir() { return pointDir(this.state.folder); }
+  get state() { return this.source?.state ?? emptyState(); }
 
   setStatus(item, status, cx) {
-    const path = `${this.dir()}/${item.name}`;
+    const path = this.pathOf(item);
     cx.spawn(async cx => {
       try { await writeTextFile(path, withStatus(item.text, status, today()), item.text); }
       catch (e) {
-        const why = String(e).replace(/^Error:\s*/, "");
+        const why = errorText(e);
         this.note = { text: `Couldn't save ${item.name}: ${/stale|match|changed/i.test(why) ? "it changed meanwhile, try again" : why}`, error: true };
       }
       this.source?.refresh();
@@ -106,7 +103,7 @@ export default class Considerations extends View {
         const r = await exec("rm", ["-f", "--", ...names.map(n => `${dir}/${n}`)], { on });
         if (r.code !== 0) this.note = { text: `Couldn't delete: ${r.stderr.trim() || `rm exited ${r.code}`}`, error: true };
         else await exec("sh", ["-c", 'd="$1"; set -- "$d"/*.md; [ -e "$1" ] && exit 0; rm -f "$d/.gitignore"; rmdir "$d" 2>/dev/null; true', "rm", dir], { on });
-      } catch (e) { this.note = { text: `Couldn't delete: ${String(e).replace(/^Error:\s*/, "")}`, error: true }; }
+      } catch (e) { this.note = { text: `Couldn't delete: ${errorText(e)}`, error: true }; }
       this.source?.refresh();
       cx.notify();
     });
@@ -128,7 +125,7 @@ export default class Considerations extends View {
         if (r.code === 0) { this.note = { text: `Sent to ${agent}` }; sent?.(); }
         else this.note = { text: `Not sent: ${r.stderr.trim() || r.stdout.trim() || `hc send exited ${r.code}`}`, error: true };
       } catch (e) {
-        this.note = { text: `Not sent to ${agent} within 2 minutes; check its prompt before sending again (${String(e).replace(/^Error:\s*/, "")})`, error: true };
+        this.note = { text: `Not sent to ${agent} within 2 minutes; check its prompt before sending again (${errorText(e)})`, error: true };
       } finally { this.sending = null; }
       cx.notify();
     });
@@ -140,7 +137,7 @@ export default class Considerations extends View {
     if (text) this.send(`[considerations/new] Let's discuss: ${text}`, cx, () => this.adding.set_value(""));
   }
 
-  pathOf(item) { return `${this.dir()}/${item.name}`; }
+  pathOf(item) { return `${pointDir(this.state.folder)}/${item.name}`; }
 
   // Send the typed message about a point. Enter with nothing typed does nothing: Confirm takes a click.
   submit(item, cx) {
@@ -182,7 +179,7 @@ export default class Considerations extends View {
   cancelAll() {
     const { folder, on, items } = this.state;
     const where = folder?.split("/").filter(Boolean).pop() ?? "this folder";
-    this.cancelling = { dir: this.dir(), names: items.map(i => i.name), on };
+    this.cancelling = { dir: pointDir(folder), names: items.map(i => i.name), on };
     const n = items.length;
     openOverlay({ mod: "confirm", kind: "dialog", width: 400, height: 170, props: {
       title: "Cancel considerations?",
