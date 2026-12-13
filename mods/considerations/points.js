@@ -66,6 +66,7 @@ function decode(stdout) {
 // The folder source: decides when the panel reads a point folder and which read's result
 // it shows. Herdr's functions come in as options:
 //   exec          herdr's exec
+//   watchFolder   herdr's watchFolder; without it the poll alone keeps the panel current
 //   every(ms, fn) a repeating timer returning { cancel() }, as cx.timer.every
 //   visible()     false while the window is hidden: the poll doesn't read then
 //   onChange()    called after `state` changes, to redraw. show() calls it too, so it must
@@ -75,10 +76,10 @@ function decode(stdout) {
 //                 shows "Read timed out" and the next poll reads again
 // The view calls show(location) whenever it looks at the focused folder, refresh() after
 // writing, and renders `state`: { folder, on, items, absent, error }.
-export function folderSource({ exec, every, visible = () => true, onChange = () => {}, pollMs = 2000, readTimeout = 5000 }) {
+export function folderSource({ exec, watchFolder, every, visible = () => true, onChange = () => {}, pollMs = 2000, readTimeout = 5000 }) {
   const state = { folder: null, on: null, items: [], absent: true, error: null };
   let stopped = false;
-  let shown = null; // { key, dir, on, reads, loading, again }: a new one drops older reads
+  let shown = null; // { key, dir, on, reads, loading, again, watch, unwatchable }: a new one drops older reads
 
   // At most one read runs per shown folder; asking during it reads once more after it.
   // A failed read keeps the items and sets error; the next good read clears it.
@@ -92,7 +93,7 @@ export function folderSource({ exec, every, visible = () => true, onChange = () 
       if (!current()) return;
       if (r.code === 3) { state.absent = true; state.items = []; state.error = null; }
       else if (r.code !== 0) state.error = r.stderr.trim() || `exit ${r.code}`;
-      else { state.items = decode(r.stdout); state.absent = false; state.error = null; }
+      else { state.items = decode(r.stdout); state.absent = false; state.error = null; watch(context); }
     }, e => {
       // Herdr doesn't document its timeout message (it contains "timed out after").
       const why = String(e).replace(/^Error:\s*/, "");
@@ -105,11 +106,29 @@ export function folderSource({ exec, every, visible = () => true, onChange = () 
     });
   }
 
+  // A read that finds a local folder starts one watch on it. When the watch settles, with
+  // paths or with [] (Herdr reclaimed it), read at once: that read starts the next watch.
+  // A rejected watch isn't tried again for this location; the poll carries on.
+  function watch(context) {
+    if (!watchFolder || context.on || context.watch || context.unwatchable) return;
+    const w = context.watch = watchFolder(context.dir);
+    // We cancel only when leaving the folder (show, stop), so a settle while the folder is
+    // still shown is Herdr's: a change, or a reclaim.
+    w.then(() => {
+      if (shown !== context) return;
+      context.watch = null;
+      read(context);
+    }, () => {
+      if (shown === context) { context.watch = null; context.unwatchable = true; }
+    });
+  }
+
   function show({ folder, on = null, space = null } = {}) {
     if (stopped) return;
     const key = JSON.stringify({ folder, on, space });
     if (shown?.key === key) return;
-    shown = { key, dir: pointDir(folder), on, reads: 0, loading: false, again: false };
+    shown?.watch?.cancel();
+    shown = { key, dir: pointDir(folder), on, reads: 0, loading: false, again: false, watch: null, unwatchable: false };
     Object.assign(state, { folder, on, items: [], absent: true, error: null });
     onChange();
     read(shown);
@@ -125,6 +144,7 @@ export function folderSource({ exec, every, visible = () => true, onChange = () 
 
   function stop() {
     stopped = true;
+    shown?.watch?.cancel();
     shown = null;
     poll.cancel();
   }

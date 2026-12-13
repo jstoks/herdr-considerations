@@ -3,7 +3,7 @@
 // The panel only changes `status` (and `updated`) or deletes files. Claude writes everything else.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { spaces, panes, agents, focused, exec, run, writeTextFile, theme, window, checking, props, openOverlay, closeOverlay, nextCommand } from "herdr";
+import { spaces, panes, agents, focused, exec, run, writeTextFile, theme, window, checking, props, openOverlay, closeOverlay, nextCommand, watchFolder } from "herdr";
 import { withStatus, pointDir, folderSource } from "./points.js";
 
 const MENU_W = 210;
@@ -59,7 +59,7 @@ export default class Considerations extends View {
     });
     const visible = () => window()?.visible !== false;
     this.source = folderSource({
-      exec, onChange, visible,
+      exec, watchFolder, onChange, visible,
       // The poll also catches a location change that came without a render.
       every: (ms, fn) => cx.timer.every(ms, () => { if (visible()) this.source?.show(location()); fn(); }),
     });
