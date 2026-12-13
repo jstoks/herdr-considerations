@@ -35,10 +35,12 @@ updated: 2026-12-05
 ## Layout
 
 ```
-mods/considerations/                 the herdr mod (main.js, mod.json)
+mods/considerations/                 the herdr mod (main.js, points.js, mod.json)
 claude/skills/considerations/        the user-only /considerations skill
 claude/hooks/considerations.sh       the UserPromptSubmit digest hook
 install.sh                           installs all three
+test/                                Node tests for points.js (not installed)
+package.json                         makes Node load the mod's .js files as ES modules
 ```
 
 ## Install
@@ -66,6 +68,14 @@ This copies the mod into `~/.config/herdr-app/mods/considerations/` and links th
    ```
 
 Check it with `herdr-app check ~/.config/herdr-app/mods/considerations`.
+
+## Tests
+
+```sh
+node --test test/
+```
+
+No dependencies to install. The tests cover `points.js`, the part of the mod that imports nothing from Herdr.
 
 ## Limits
 
