@@ -57,11 +57,11 @@ export default class Considerations extends View {
         cx.notify();
       }
     });
+    const visible = () => window()?.visible !== false;
     this.source = folderSource({
-      exec, onChange,
-      visible: () => window()?.visible !== false,
+      exec, onChange, visible,
       // The poll also catches a location change that came without a render.
-      every: (ms, fn) => cx.timer.every(ms, () => { this.source?.show(location()); fn(); }),
+      every: (ms, fn) => cx.timer.every(ms, () => { if (visible()) this.source?.show(location()); fn(); }),
     });
     this.source.show(location());
     // The confirm dialog runs "considerations.cancel" when the user agrees.

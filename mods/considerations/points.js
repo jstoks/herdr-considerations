@@ -48,7 +48,7 @@ export function withStatus(text, status, today) {
 }
 
 // The folder that holds a folder's points.
-export const DIR = ".claude/considerations";
+const DIR = ".claude/considerations";
 export function pointDir(folder) {
   return folder ? `${folder.replace(/\/$/, "")}/${DIR}` : null;
 }
@@ -115,7 +115,8 @@ export function folderSource({ exec, every, visible = () => true, onChange = () 
   }
 
   // The poll reads whether or not anything else does, so nothing can leave the panel stale.
-  const poll = every(pollMs, () => { if (visible()) refresh(); });
+  // A read already running for the shown folder stands in for the tick's read.
+  const poll = every(pollMs, () => { if (visible() && shown && !shown.loading) read(shown); });
 
   function stop() {
     stopped = true;

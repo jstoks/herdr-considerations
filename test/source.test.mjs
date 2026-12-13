@@ -91,6 +91,16 @@ test("show() with the location already shown starts no read", () => {
   assert.equal(fake.calls.length, 1);
 });
 
+test("a poll tick while a read runs starts no second read", async () => {
+  const { fake, timer, source } = setup();
+  source.show(A); // as the view's poll does, just before the tick
+  timer.tick();
+  fake.last().output({ "1-a.md": point("A one") });
+  await flush();
+  assert.equal(fake.calls.length, 1);
+  assert.deepEqual(titles(source), ["A one"]);
+});
+
 // R1: the poll keeps the shown folder no more than one interval out of date.
 
 test("the poll ticks every 2000 ms by default", () => {
