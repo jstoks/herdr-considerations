@@ -1,4 +1,5 @@
-// The point file format, with nothing from herdr or gpui so Node can test it (test/).
+// The point file format and the folder source, with nothing from herdr or gpui so Node can
+// test them (test/).
 // A point is one Markdown file: frontmatter with title, status (open | done | skip) and
 // updated, then a summary and an optional "## Resolution" section.
 
