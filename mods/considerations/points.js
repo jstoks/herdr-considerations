@@ -127,21 +127,26 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
     });
   }
 
-  // A read that finds a local folder starts one watch on it. When the watch settles, with
-  // paths or with [] (Herdr reclaimed it), read at once: that read starts the next watch.
-  // A rejected watch isn't tried again for this location; the poll carries on.
+  // A read that finds a local folder starts one watch on it, then reads once more: a change
+  // between that read and the watch starting would otherwise wait for the poll. When the
+  // watch settles, with paths or with [] (Herdr reclaimed it), read at once: that read starts
+  // the next watch. While the window is hidden a settle doesn't read; the poll catches up.
+  // A rejected (or throwing) watch isn't tried again for this location; the poll carries on.
   function watch(visit) {
     if (!watchFolder || visit.on || visit.watch || visit.unwatchable) return;
-    const w = visit.watch = watchFolder(visit.dir);
+    let w;
+    try { w = visit.watch = watchFolder(visit.dir); }
+    catch { visit.unwatchable = true; return; }
     // We cancel only when leaving the folder (show, stop), so a settle while the folder is
     // still shown is Herdr's: a change, or a reclaim.
     w.then(() => {
       if (shown !== visit) return;
       visit.watch = null;
-      read(visit);
+      if (visible()) read(visit);
     }, () => {
       if (shown === visit) { visit.watch = null; visit.unwatchable = true; }
     });
+    read(visit);
   }
 
   function show({ folder, on = null, space = null } = {}) {
