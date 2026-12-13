@@ -71,7 +71,7 @@ test("a timed-out read no longer blocks the next one for the same folder", async
   fake.last().timeOut();
   await flush();
   timer.tick();
-  assert.equal(fake.calls.length, 3, "the next poll reads again");
+  assert.equal(fake.pending().length, 1, "the next poll reads again");
   fake.last().output({ "1.md": point("One"), "2.md": point("Two") });
   await flush();
   assert.deepEqual(titles(source), ["One", "Two"]);
