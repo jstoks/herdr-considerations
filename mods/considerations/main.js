@@ -32,6 +32,15 @@ function agentFor(folder) {
 // One exec reads every point: name NUL text NUL ... Exit 3 means the folder is absent.
 const READ = 'd="$1"; [ -d "$d" ] || exit 3; for f in "$d"/*.md; do [ -f "$f" ] || continue; printf "%s\\0" "${f##*/}"; cat "$f"; printf "\\0"; done';
 
+// On Linux, watchFolder skips git-ignored folders: the watch never fires, so the panel
+// would stop at its first read. .claude/ is often ignored (a .gitignore or
+// .git/info/exclude), and those folders are polled instead. Exit 0 means ignored;
+// 1 (not ignored) and 128 (not a repo) can be watched.
+async function gitIgnored(folder) {
+  const r = await exec("git", ["-C", folder, "check-ignore", "-q", `${DIR}/`]);
+  return r.code === 0;
+}
+
 function unquote(v) {
   v = v.trim();
   if (v.length >= 2 && ((v[0] === '"' && v.endsWith('"')) || (v[0] === "'" && v.endsWith("'")))) return v.slice(1, -1);
@@ -142,7 +151,7 @@ export default class Considerations extends View {
           items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
           this.items = items; this.absent = false; this.error = null;
         }
-        if (!this.absent && !context.watch && !context.on) this.watch(dir, context, cx);
+        if (!this.absent && !context.watching && !context.on) this.watch(dir, context, cx);
       } catch (e) {
         if (this.context === context) this.error = String(e);
       } finally {
@@ -155,18 +164,23 @@ export default class Considerations extends View {
     });
   }
 
+  // While context.watch is pending the poll stands down. `watching` stays set for an
+  // ignored folder, so it is checked once per folder and then left to the poll.
   watch(dir, context, cx) {
+    context.watching = true;
     cx.spawn(async cx => {
       try {
+        if (await gitIgnored(context.folder)) return;
         while (this.context === context) {
           context.watch = watchFolder(dir);
-          const paths = await context.watch;
+          await context.watch;
           if (this.context !== context) return;
-          if (paths.length) this.refresh(cx);
+          // Also on []: an idle watch may be reclaimed, and changes since then need a read.
+          this.refresh(cx);
           if (this.absent) break;
         }
       } catch { /* fall back to polling */ }
-      if (this.context === context) context.watch = null;
+      if (this.context === context) { context.watch = null; context.watching = false; }
     });
   }
 
