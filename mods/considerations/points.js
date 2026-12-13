@@ -72,27 +72,32 @@ function decode(stdout) {
 //   onChange()    called after `state` changes, to redraw. show() calls it too, so it must
 //                 only wake something that redraws later (the view can't redraw inside render)
 //   pollMs        the poll interval
+//   readTimeout   ms before exec abandons a read (it rejects); the panel keeps its points,
+//                 shows "Read timed out" and the next poll reads again
 // The view calls show(location) whenever it looks at the focused folder, refresh() after
 // writing, and renders `state`: { folder, on, items, absent, error }.
-export function folderSource({ exec, watchFolder, every, visible = () => true, onChange = () => {}, pollMs = 2000 }) {
+export function folderSource({ exec, watchFolder, every, visible = () => true, onChange = () => {}, pollMs = 2000, readTimeout = 5000 }) {
   const state = { folder: null, on: null, items: [], absent: true, error: null };
   let stopped = false;
   let shown = null; // { key, dir, on, reads, loading, again, watch, unwatchable }: a new one drops older reads
 
   // At most one read runs per shown folder; asking during it reads once more after it.
+  // A failed read keeps the items and sets error; the next good read clears it.
   function read(context) {
     if (!context.dir) return;
     if (context.loading) { context.again = true; return; }
     context.loading = true;
     const n = ++context.reads;
     const current = () => shown === context && n === context.reads;
-    exec("sh", ["-c", READ, "considerations", context.dir], { on: context.on }).then(r => {
+    exec("sh", ["-c", READ, "considerations", context.dir], { on: context.on, timeout: readTimeout }).then(r => {
       if (!current()) return;
       if (r.code === 3) { state.absent = true; state.items = []; state.error = null; }
       else if (r.code !== 0) state.error = r.stderr.trim() || `exit ${r.code}`;
       else { state.items = decode(r.stdout); state.absent = false; state.error = null; watch(context); }
     }, e => {
-      if (current()) state.error = String(e);
+      // Herdr doesn't document its timeout message (it contains "timed out after").
+      const why = String(e).replace(/^Error:\s*/, "");
+      if (current()) state.error = /timed out/i.test(why) ? "Read timed out" : why;
     }).finally(() => {
       context.loading = false;
       if (shown !== context) return;
