@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { folderSource } from "../mods/considerations/points.js";
-import { fakeExec, manualTimer, flush } from "./fakes.mjs";
+import { fakeExec, manualTimer, flag, flush } from "./fakes.mjs";
 
 const A = { folder: "/w/a", on: null, space: "s1" };
 const R = { folder: "/r/x", on: "box", space: "s3" };
@@ -76,4 +76,63 @@ test("a timed-out read no longer blocks the next one for the same folder", async
   await flush();
   assert.deepEqual(titles(source), ["One", "Two"]);
   assert.equal(source.state.error, null);
+});
+
+// Herdr may not honour exec's timeout (say, on another machine): the poll is the backstop.
+// With the defaults (2000 ms poll, 5000 ms timeout) the fourth tick after a read starts is the
+// first one sure to come more than 5000 ms after it.
+
+for (const [where, location] of [["local", A], ["remote", R]]) {
+  test(`a ${where} read exec never settles: abandoned once the timeout has surely passed, items kept, read again`, async () => {
+    const { fake, timer, source } = await shown(location);
+    timer.tick(); // starts a read that never settles
+    const hung = fake.last();
+    for (let i = 0; i < 3; i++) timer.tick();
+    await flush();
+    assert.equal(source.state.error, null, "not before 5000 ms can have passed");
+    assert.equal(fake.pending().length, 1);
+    timer.tick();
+    await flush();
+    assert.equal(source.state.error, "Read timed out");
+    assert.deepEqual(titles(source), ["One"]);
+    const next = fake.last();
+    assert.notEqual(next, hung);
+    assert.equal(next.settled, false, "the tick reads again");
+    next.output({ "1.md": point("One"), "2.md": point("Two") });
+    await flush();
+    assert.equal(source.state.error, null);
+    assert.deepEqual(titles(source), ["One", "Two"]);
+  });
+}
+
+test("an abandoned read's late result is dropped and doesn't let a second read run beside the next", async () => {
+  const { fake, timer, source } = await shown();
+  timer.tick();
+  const hung = fake.last();
+  for (let i = 0; i < 4; i++) timer.tick();
+  await flush();
+  const next = fake.last();
+  hung.output({ "1.md": point("Stale") });
+  await flush();
+  assert.deepEqual(titles(source), ["One"]);
+  assert.equal(source.state.error, "Read timed out");
+  source.refresh();
+  assert.deepEqual(fake.pending(), [next], "one read in flight");
+  next.output({ "1.md": point("One") });
+  await flush();
+  assert.equal(source.state.error, null);
+});
+
+test("ticks while the window is hidden still count towards abandoning a read", async () => {
+  const visible = flag(true);
+  const { fake, timer, source } = await shown(A, { visible });
+  source.refresh();
+  visible.set(false);
+  for (let i = 0; i < 4; i++) timer.tick();
+  await flush();
+  assert.equal(source.state.error, "Read timed out");
+  assert.equal(fake.pending().length, 1, "no new read while hidden");
+  visible.set(true);
+  timer.tick();
+  assert.equal(fake.pending().length, 2, "the first tick once visible reads");
 });

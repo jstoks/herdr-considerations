@@ -85,7 +85,8 @@ export function errorText(e) {
 //                 only wake something that redraws later (the view can't redraw inside render)
 //   pollMs        the poll interval
 //   readTimeout   ms before exec abandons a read (it rejects); the panel keeps its points,
-//                 shows "Read timed out" and the next poll reads again
+//                 shows "Read timed out" and the next poll reads again. If exec never
+//                 settles, the poll abandons the read once readTimeout has surely passed
 // The view calls show(location) whenever it looks at the focused folder, refresh() after
 // writing, and renders `state`: { folder, on, items, absent, error }, as emptyState makes.
 export function folderSource({ exec, watchFolder, every, visible = () => true, onChange = () => {}, pollMs = 2000, readTimeout = 5000 }) {
@@ -95,8 +96,9 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
   // reads and watches belonging to an older visit change nothing.
   //   key          the location, to tell a new one from the same one shown again
   //   dir, on      the point folder and its machine
-  //   reads        reads started; only the newest one's result counts
+  //   reads        reads started or abandoned; only the newest read's result counts
   //   loading      a read is in flight
+  //   ticks        poll ticks since that read started
   //   again        read once more when it ends
   //   watch        the pending watch, if any
   //   unwatchable  watchFolder rejected here: don't try again
@@ -108,6 +110,7 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
     if (!visit.dir) return;
     if (visit.loading) { visit.again = true; return; }
     visit.loading = true;
+    visit.ticks = 0;
     const n = ++visit.reads;
     const newest = () => shown === visit && n === visit.reads;
     exec("sh", ["-c", READ, "considerations", visit.dir], { on: visit.on, timeout: readTimeout }).then(r => {
@@ -120,6 +123,7 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
       const why = errorText(e);
       if (newest()) state.error = /timed out/i.test(why) ? "Read timed out" : why;
     }).finally(() => {
+      if (n !== visit.reads) return; // abandoned: a newer read may be running
       visit.loading = false;
       if (shown !== visit) return;
       onChange();
@@ -154,7 +158,7 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
     const key = JSON.stringify({ folder, on, space });
     if (shown?.key === key) return;
     shown?.watch?.cancel();
-    shown = { key, dir: pointDir(folder), on, reads: 0, loading: false, again: false, watch: null, unwatchable: false };
+    shown = { key, dir: pointDir(folder), on, reads: 0, loading: false, ticks: 0, again: false, watch: null, unwatchable: false };
     Object.assign(state, emptyState(folder, on));
     onChange();
     read(shown);
@@ -164,9 +168,28 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
     if (shown && !stopped) read(shown);
   }
 
+  // Give up on a read whose exec hasn't settled (Herdr may not honour its timeout, say on
+  // another machine): bumping the count drops its result whenever it comes.
+  function abandon(visit) {
+    visit.reads++;
+    visit.loading = false;
+    visit.again = false;
+    state.error = "Read timed out";
+    onChange();
+  }
+
+  // A read is abandoned on the first tick sure to come more than readTimeout after it
+  // started: the k-th tick after the start comes at least (k - 1) * pollMs after it.
+  const abandonAfter = Math.ceil(readTimeout / pollMs) + 1;
+
   // The poll reads whether or not anything else does, so nothing can leave the panel stale.
   // A tick during a read asks for one more after it: the running read may predate a change.
-  const poll = every(pollMs, () => { if (visible() && shown) read(shown); });
+  // Ticks count towards abandoning a read even while the window is hidden.
+  const poll = every(pollMs, () => {
+    if (!shown) return;
+    if (shown.loading && ++shown.ticks >= abandonAfter) abandon(shown);
+    if (visible()) read(shown);
+  });
 
   function stop() {
     stopped = true;
