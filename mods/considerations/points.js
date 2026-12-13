@@ -95,7 +95,8 @@ export function folderSource({ exec, every, visible = () => true, onChange = () 
       else { state.items = decode(r.stdout); state.absent = false; state.error = null; }
     }, e => {
       // Herdr doesn't document its timeout message (it contains "timed out after").
-      if (current()) state.error = /timed out/i.test(String(e)) ? "Read timed out" : String(e);
+      const why = String(e).replace(/^Error:\s*/, "");
+      if (current()) state.error = /timed out/i.test(why) ? "Read timed out" : why;
     }).finally(() => {
       context.loading = false;
       if (shown !== context) return;

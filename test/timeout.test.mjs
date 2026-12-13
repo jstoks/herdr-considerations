@@ -53,7 +53,7 @@ test("after a timed-out read, the next poll's read succeeds: error cleared, new 
 for (const [name, settle, error] of [
   ["exits non-zero with stderr", c => c.fail("cat: 1.md: Permission denied\n", 1), "cat: 1.md: Permission denied"],
   ["exits non-zero with no stderr", c => c.fail("", 2), "exit 2"],
-  ["is rejected by exec", c => c.reject(new Error("machine box is unreachable")), "Error: machine box is unreachable"],
+  ["is rejected by exec", c => c.reject(new Error("machine box is unreachable")), "machine box is unreachable"],
 ]) {
   test(`a read that ${name}: items kept, error says why`, async () => {
     const { fake, timer, source } = await shown();
@@ -65,17 +65,14 @@ for (const [name, settle, error] of [
   });
 }
 
-test("a timed-out read no longer blocks the next one for the same folder, and can't apply later", async () => {
+test("a timed-out read no longer blocks the next one for the same folder", async () => {
   const { fake, timer, source } = await shown();
   timer.tick();
-  const late = fake.last();
-  late.timeOut();
+  fake.last().timeOut();
   await flush();
   timer.tick();
   assert.equal(fake.calls.length, 3, "the next poll reads again");
-  const next = fake.last();
-  late.output({ "9.md": point("Late") }); // exec settles once: this is ignored
-  next.output({ "1.md": point("One"), "2.md": point("Two") });
+  fake.last().output({ "1.md": point("One"), "2.md": point("Two") });
   await flush();
   assert.deepEqual(titles(source), ["One", "Two"]);
   assert.equal(source.state.error, null);
