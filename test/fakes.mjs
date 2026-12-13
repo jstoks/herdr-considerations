@@ -10,7 +10,8 @@ export function readOutput(files) {
 //   call.output(files)    exit 0 with those files ({ name: text })
 //   call.absent()         exit 3, the folder is absent
 //   call.fail(stderr, code = 1)
-//   call.reject(error)    exec itself rejects (can't start, unreachable, timed out)
+//   call.reject(error)    exec itself rejects (can't start, unreachable)
+//   call.timeOut()        exec rejects as Herdr's does when options.timeout runs out
 //   call.answer()         settle from `folders`: output if folders[dir] is set, else absent
 //   (nothing)             never settles
 // `folders` maps a point dir to its files; tests change it to change the "disk".
@@ -25,6 +26,8 @@ export function fakeExec({ folders = {}, auto = false } = {}) {
       output(files) { call.resolve({ code: 0, stdout: readOutput(files), stderr: "" }); },
       absent() { call.resolve({ code: 3, stdout: "", stderr: "" }); },
       fail(stderr, code = 1) { call.resolve({ code, stdout: "", stderr }); },
+      // Herdr doesn't document the message; its binary has "timed out after ".
+      timeOut() { call.reject(new Error(`timed out after ${options.timeout ?? 30000} ms`)); },
       answer() { const files = folders[call.dir]; files ? call.output(files) : call.absent(); },
     };
     calls.push(call);
