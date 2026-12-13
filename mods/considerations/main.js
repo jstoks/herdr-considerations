@@ -137,8 +137,10 @@ export default class Considerations extends View {
     }
     const context = this.context, dir = this.dir();
     if (!dir) { this.absent = true; return; }
-    if (this.loading) { this.again = true; return; }
-    this.loading = true;
+    // One read at a time per folder. The flag lives on the context: a read still running
+    // for a folder the panel has left must not hold up the folder it shows now.
+    if (context.loading) { context.again = true; return; }
+    context.loading = true;
     cx.spawn(async cx => {
       try {
         const r = await exec("sh", ["-c", READ, "considerations", dir], { on: context.on });
@@ -155,10 +157,8 @@ export default class Considerations extends View {
       } catch (e) {
         if (this.context === context) this.error = String(e);
       } finally {
-        if (this.context === context) {
-          this.loading = false;
-          if (this.again) { this.again = false; this.refresh(cx); }
-        }
+        context.loading = false;
+        if (this.context === context && context.again) { context.again = false; this.refresh(cx); }
         cx.notify();
       }
     });
