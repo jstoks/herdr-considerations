@@ -46,3 +46,83 @@ export function withStatus(text, status, today) {
   if (!hasUpdated) lines.push(`updated: ${today}`);
   return `---\n${lines.join("\n")}\n---` + text.slice(m[0].length);
 }
+
+// The folder that holds a folder's points.
+const DIR = ".claude/considerations";
+export function pointDir(folder) {
+  return folder ? `${folder.replace(/\/$/, "")}/${DIR}` : null;
+}
+
+// One exec reads every point: name NUL text NUL ... Exit 3 means the folder is absent.
+const READ = 'd="$1"; [ -d "$d" ] || exit 3; for f in "$d"/*.md; do [ -f "$f" ] || continue; printf "%s\\0" "${f##*/}"; cat "$f"; printf "\\0"; done';
+
+// The read's stdout as points, ordered by file number (2 before 10).
+function decode(stdout) {
+  const fields = stdout.split("\0"), items = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) items.push(parse(fields[i], fields[i + 1]));
+  return items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+// The folder source: decides when the panel reads a point folder and which read's result
+// it shows. Herdr's functions come in as options:
+//   exec          herdr's exec
+//   every(ms, fn) a repeating timer returning { cancel() }, as cx.timer.every
+//   visible()     false while the window is hidden: the poll doesn't read then
+//   onChange()    called after `state` changes, to redraw. show() calls it too, so it must
+//                 only wake something that redraws later (the view can't redraw inside render)
+//   pollMs        the poll interval
+// The view calls show(location) whenever it looks at the focused folder, refresh() after
+// writing, and renders `state`: { folder, on, items, absent, error }.
+export function folderSource({ exec, every, visible = () => true, onChange = () => {}, pollMs = 2000 }) {
+  const state = { folder: null, on: null, items: [], absent: true, error: null };
+  let stopped = false;
+  let shown = null; // { key, dir, on, reads, loading, again }: a new one drops older reads
+
+  // At most one read runs per shown folder; asking during it reads once more after it.
+  function read(context) {
+    if (!context.dir) return;
+    if (context.loading) { context.again = true; return; }
+    context.loading = true;
+    const n = ++context.reads;
+    const current = () => shown === context && n === context.reads;
+    exec("sh", ["-c", READ, "considerations", context.dir], { on: context.on }).then(r => {
+      if (!current()) return;
+      if (r.code === 3) { state.absent = true; state.items = []; state.error = null; }
+      else if (r.code !== 0) state.error = r.stderr.trim() || `exit ${r.code}`;
+      else { state.items = decode(r.stdout); state.absent = false; state.error = null; }
+    }, e => {
+      if (current()) state.error = String(e);
+    }).finally(() => {
+      context.loading = false;
+      if (shown !== context) return;
+      onChange();
+      if (context.again) { context.again = false; read(context); }
+    });
+  }
+
+  function show({ folder, on = null, space = null } = {}) {
+    if (stopped) return;
+    const key = JSON.stringify({ folder, on, space });
+    if (shown?.key === key) return;
+    shown = { key, dir: pointDir(folder), on, reads: 0, loading: false, again: false };
+    Object.assign(state, { folder, on, items: [], absent: true, error: null });
+    onChange();
+    read(shown);
+  }
+
+  function refresh() {
+    if (shown && !stopped) read(shown);
+  }
+
+  // The poll reads whether or not anything else does, so nothing can leave the panel stale.
+  // A read already running for the shown folder stands in for the tick's read.
+  const poll = every(pollMs, () => { if (visible() && shown && !shown.loading) read(shown); });
+
+  function stop() {
+    stopped = true;
+    shown = null;
+    poll.cancel();
+  }
+
+  return { state, show, refresh, stop };
+}

@@ -3,12 +3,11 @@
 // The panel only changes `status` (and `updated`) or deletes files. Claude writes everything else.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { spaces, panes, agents, focused, exec, run, writeTextFile, watchFolder, theme, window, checking, props, openOverlay, closeOverlay, nextCommand } from "herdr";
-import { parse, withStatus } from "./points.js";
+import { spaces, panes, agents, focused, exec, run, writeTextFile, theme, window, checking, props, openOverlay, closeOverlay, nextCommand } from "herdr";
+import { withStatus, pointDir, folderSource } from "./points.js";
 
-const DIR = ".claude/considerations";
-const POLL_MS = 2000;
 const MENU_W = 210;
+const NO_STATE = { folder: null, on: null, items: [], absent: true, error: null };
 
 function location() {
   // The focused pane's folder, as the Files panel does: a space's folder is only where new
@@ -30,18 +29,6 @@ function agentFor(folder) {
   return (inFolder.length === 1 ? inFolder[0] : here.length === 1 ? here[0] : null)?.address ?? null;
 }
 
-// One exec reads every point: name NUL text NUL ... Exit 3 means the folder is absent.
-const READ = 'd="$1"; [ -d "$d" ] || exit 3; for f in "$d"/*.md; do [ -f "$f" ] || continue; printf "%s\\0" "${f##*/}"; cat "$f"; printf "\\0"; done';
-
-// On Linux, watchFolder skips git-ignored folders: the watch never fires, so the panel
-// would stop at its first read. .claude/ is often ignored (a .gitignore or
-// .git/info/exclude), and those folders are polled instead. Exit 0 means ignored;
-// 1 (not ignored) and 128 (not a repo) can be watched.
-async function gitIgnored(folder) {
-  const r = await exec("git", ["-C", folder, "check-ignore", "-q", `${DIR}/`]);
-  return r.code === 0;
-}
-
 function today() {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -50,9 +37,8 @@ function today() {
 export default class Considerations extends View {
   init(_props, cx) {
     if (props()?.menu) return; // the header menu's popup: see renderMenu
-    this.items = [];
+    this.source = null;        // reads the point folder; see folderSource in points.js
     this.expanded = new Set(); // point paths
-    this.context = null;
     this.inputs = new Map();   // point path -> InputState; kept on collapse so a draft survives
     this.note = null;          // { text, error } from the last send
     this.cancelling = null;    // { dir, names } while the confirm dialog is open
@@ -61,12 +47,28 @@ export default class Considerations extends View {
     this.adding.on("change", (_e, cx) => cx.notify());
     this.adding.on("submit", (_e, cx) => { this.adding.blur(); this.add(cx); });
     if (checking()) return;
-    this.refresh(cx);
+    // The source has no cx to redraw with: it wakes this task, which redraws with its own.
+    let wake = null, changed = false;
+    const onChange = () => { if (wake) { wake(); wake = null; } else changed = true; };
+    cx.spawn(async cx => {
+      for (;;) {
+        if (!changed) await new Promise(resolve => { wake = resolve; });
+        changed = false;
+        cx.notify();
+      }
+    });
+    const visible = () => window()?.visible !== false;
+    this.source = folderSource({
+      exec, onChange, visible,
+      // The poll also catches a location change that came without a render.
+      every: (ms, fn) => cx.timer.every(ms, () => { if (visible()) this.source?.show(location()); fn(); }),
+    });
+    this.source.show(location());
     // The confirm dialog runs "considerations.cancel" when the user agrees.
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "cancel-ask") { if (this.items.length) this.cancelAll(); }
+        if (command === "cancel-ask") { if (this.state.items.length) this.cancelAll(); }
         else {
           if (command === "cancel" && this.cancelling) this.remove(this.cancelling, cx);
           this.cancelling = null;
@@ -74,72 +76,14 @@ export default class Considerations extends View {
         cx.notify();
       }
     });
-    cx.timer.every(POLL_MS, cx => {
-      // The watch covers an existing folder; poll only to notice one appear (or a failed watch).
-      if (window()?.visible === false) return;
-      if (!this.context?.watch) this.refresh(cx);
-    });
   }
 
-  dir(context = this.context) {
-    return context?.folder ? `${context.folder.replace(/\/$/, "")}/${DIR}` : null;
-  }
+  async close() { this.source?.stop(); }
 
-  refresh(cx) {
-    const loc = location(), key = JSON.stringify(loc);
-    if (this.context?.key !== key) {
-      this.context?.watch?.cancel();
-      this.context = { key, ...loc, watch: null };
-      this.items = []; this.absent = true; this.error = null;
-    }
-    const context = this.context, dir = this.dir();
-    if (!dir) { this.absent = true; return; }
-    // One read at a time per folder. The flag lives on the context: a read still running
-    // for a folder the panel has left must not hold up the folder it shows now.
-    if (context.loading) { context.again = true; return; }
-    context.loading = true;
-    cx.spawn(async cx => {
-      try {
-        const r = await exec("sh", ["-c", READ, "considerations", dir], { on: context.on });
-        if (this.context !== context) return;
-        if (r.code === 3) { this.absent = true; this.items = []; this.error = null; }
-        else if (r.code !== 0) { this.error = r.stderr.trim() || `exit ${r.code}`; }
-        else {
-          const fields = r.stdout.split("\0"), items = [];
-          for (let i = 0; i + 1 < fields.length; i += 2) items.push(parse(fields[i], fields[i + 1]));
-          items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-          this.items = items; this.absent = false; this.error = null;
-        }
-        if (!this.absent && !context.watching && !context.on) this.watch(dir, context, cx);
-      } catch (e) {
-        if (this.context === context) this.error = String(e);
-      } finally {
-        context.loading = false;
-        if (this.context === context && context.again) { context.again = false; this.refresh(cx); }
-        cx.notify();
-      }
-    });
-  }
+  // What the panel shows; empty while `herdr-app check` loads the mod (no source then).
+  get state() { return this.source?.state ?? NO_STATE; }
 
-  // While context.watch is pending the poll stands down. `watching` stays set for an
-  // ignored folder, so it is checked once per folder and then left to the poll.
-  watch(dir, context, cx) {
-    context.watching = true;
-    cx.spawn(async cx => {
-      try {
-        if (await gitIgnored(context.folder)) return;
-        while (this.context === context) {
-          context.watch = watchFolder(dir);
-          await context.watch;
-          if (this.context !== context) return;
-          // Also on []: an idle watch may be reclaimed, and changes since then need a read.
-          this.refresh(cx);
-          if (this.absent) break;
-        }
-      } catch { /* fall back to polling */ }
-      if (this.context === context) { context.watch = null; context.watching = false; }
-    });
-  }
+  dir() { return pointDir(this.state.folder); }
 
   setStatus(item, status, cx) {
     const path = `${this.dir()}/${item.name}`;
@@ -149,7 +93,7 @@ export default class Considerations extends View {
         const why = String(e).replace(/^Error:\s*/, "");
         this.note = { text: `Couldn't save ${item.name}: ${/stale|match|changed/i.test(why) ? "it changed meanwhile, try again" : why}`, error: true };
       }
-      this.refresh(cx);
+      this.source?.refresh();
       cx.notify();
     });
   }
@@ -163,7 +107,7 @@ export default class Considerations extends View {
         if (r.code !== 0) this.note = { text: `Couldn't delete: ${r.stderr.trim() || `rm exited ${r.code}`}`, error: true };
         else await exec("sh", ["-c", 'd="$1"; set -- "$d"/*.md; [ -e "$1" ] && exit 0; rm -f "$d/.gitignore"; rmdir "$d" 2>/dev/null; true', "rm", dir], { on });
       } catch (e) { this.note = { text: `Couldn't delete: ${String(e).replace(/^Error:\s*/, "")}`, error: true }; }
-      this.refresh(cx);
+      this.source?.refresh();
       cx.notify();
     });
   }
@@ -173,7 +117,7 @@ export default class Considerations extends View {
   // turn. exec rather than hc(): hc() gives up sooner than a draft can hold a send.
   send(text, cx, sent) {
     if (this.sending) return;
-    const agent = agentFor(this.context?.folder);
+    const agent = agentFor(this.state.folder);
     if (!agent) { this.note = { text: "No agent here to send to", error: true }; cx.notify(); return; }
     this.sending = agent;
     this.note = { text: `Sending to ${agent}… (held while its prompt has a draft)` };
@@ -236,9 +180,10 @@ export default class Considerations extends View {
   }
 
   cancelAll() {
-    const where = this.context?.folder?.split("/").filter(Boolean).pop() ?? "this folder";
-    this.cancelling = { dir: this.dir(), names: this.items.map(i => i.name), on: this.context.on };
-    const n = this.items.length;
+    const { folder, on, items } = this.state;
+    const where = folder?.split("/").filter(Boolean).pop() ?? "this folder";
+    this.cancelling = { dir: this.dir(), names: items.map(i => i.name), on };
+    const n = items.length;
     openOverlay({ mod: "confirm", kind: "dialog", width: 400, height: 170, props: {
       title: "Cancel considerations?",
       detail: `This deletes ${n === 1 ? "the 1 point" : `all ${n} points`} in ${where}/.claude/considerations and clears the panel.`,
@@ -308,21 +253,22 @@ export default class Considerations extends View {
 
   render(cx) {
     if (props()?.menu) return this.renderMenu(theme());
-    if (!checking() && JSON.stringify(location()) !== this.context?.key) this.refresh(cx);
+    this.source?.show(location()); // nothing happens unless the location changed
+    const { folder, items, absent, error } = this.state;
     const t = theme(), bare = props()?.bare === true;
-    const open = this.items.filter(i => i.status === "open").length;
-    const where = this.context?.folder?.split("/").filter(Boolean).pop() ?? "";
-    const empty = this.error ? this.error
-      : !this.context?.folder ? "No folder"
-      : this.absent || !this.items.length ? "No considerations here. Run /considerations in Claude to add the last list, or start one below."
+    const open = items.filter(i => i.status === "open").length;
+    const where = folder?.split("/").filter(Boolean).pop() ?? "";
+    const empty = error ? error
+      : !folder ? "No folder"
+      : absent || !items.length ? "No considerations here. Run /considerations in Claude to add the last list, or start one below."
       : null;
     return v_flex().id("considerations").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(14)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Considerations"))
-        .when(this.items.length > 0, el => el.child(div().text_size(12.5).text_color(t.dim).child(`${open} open · ${this.items.length}`)))
+        .when(items.length > 0, el => el.child(div().text_size(12.5).text_color(t.dim).child(`${open} open · ${items.length}`)))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12.5).text_color(t.dim).child(where))
-        .when(this.items.length > 0, el => el.child(div().id("considerations-more").w(24).h(24).flex_none().flex().items_center().justify_center()
+        .when(items.length > 0, el => el.child(div().id("considerations-more").w(24).h(24).flex_none().flex().items_center().justify_center()
           .rounded(5).cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
           // Open below the button, right edges aligned: the default (at the pointer) covers it.
           .on_mouse_down("left", e => {
@@ -332,14 +278,14 @@ export default class Considerations extends View {
           .on_click(() => openOverlay({ mod: "considerations", kind: "popup", width: MENU_W, height: 40, at: this.menuAt ?? "pointer", props: { menu: true } }))
           .child("⋯"))))
       .child(v_flex().id("considerations-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(2)
-        .children(this.items.map(item => this.row(item, t)))
-        .when(Boolean(empty) && (this.error || !this.items.length), el => el.child(div().p(8).w_full().text_size(12.5).text_color(this.error ? t.blocked : t.dim).child(empty))))
-      .when(Boolean(this.context?.folder), el => el.child(v_flex().flex_none().px(12).py(8).gap(6).border_t(1).border_color(t.border)
+        .children(items.map(item => this.row(item, t)))
+        .when(Boolean(empty) && (error || !items.length), el => el.child(div().p(8).w_full().text_size(12.5).text_color(error ? t.blocked : t.dim).child(empty))))
+      .when(Boolean(folder), el => el.child(v_flex().flex_none().px(12).py(8).gap(6).border_t(1).border_color(t.border)
         .child(h_flex().gap(6).items_center()
           .child(Input.new(this.adding).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground))
           .when(Boolean(this.adding.value().trim()), el => el.child(this.button("considerations-add", "Discuss", t, cx => this.add(cx), { primary: true, busy: Boolean(this.sending) }))))
         // Wraps, never truncates, so a whole error is readable.
-        .when(Boolean(this.note?.text) || this.items.length > 0, el => el.child(div().w_full().text_size(12).text_color(this.note?.error ? t.blocked : t.dim)
+        .when(Boolean(this.note?.text) || items.length > 0, el => el.child(div().w_full().text_size(12).text_color(this.note?.error ? t.blocked : t.dim)
           .child(this.note?.text ?? "Click a point to expand")))));
   }
 }
