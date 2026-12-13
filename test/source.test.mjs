@@ -91,7 +91,7 @@ test("show() with the location already shown starts no read", () => {
   assert.equal(fake.calls.length, 1);
 });
 
-test("a poll tick during a read reads once more after it, so a change made meanwhile shows", async () => {
+test("a read still running at its second tick reads once more after it, so a change made meanwhile shows", async () => {
   const { fake, timer, source } = setup();
   source.show(A);
   const first = fake.last();
@@ -101,6 +101,36 @@ test("a poll tick during a read reads once more after it, so a change made meanw
   first.output({ "1-a.md": point("A one") }); // read just before 2-a.md was written
   await flush();
   assert.equal(fake.pending().length, 1, "the tick's read runs after it");
+  fake.last().output({ "1-a.md": point("A one"), "2-a.md": point("A two") });
+  await flush();
+  assert.deepEqual(titles(source), ["A one", "A two"]);
+});
+
+test("a tick during a read that started since the previous tick queues nothing: the next tick reads", async () => {
+  const { fake, timer, source } = setup();
+  source.show(A);
+  timer.tick();
+  fake.last().output({ "1-a.md": point("A one") });
+  await flush();
+  assert.equal(fake.calls.length, 1, "a slow read isn't chased");
+  timer.tick();
+  assert.equal(fake.pending().length, 1, "the next tick reads");
+  fake.last().output({ "1-a.md": point("A one"), "2-a.md": point("A two") });
+  await flush();
+  assert.deepEqual(titles(source), ["A one", "A two"]);
+});
+
+test("a read queued during a read doesn't start if the window is hidden when it ends; the next tick once visible reads", async () => {
+  const { fake, timer, visible, source } = setup();
+  source.show(A);
+  source.refresh();
+  visible.set(false);
+  fake.last().output({ "1-a.md": point("A one") });
+  await flush();
+  assert.equal(fake.calls.length, 1, "no read while hidden");
+  visible.set(true);
+  timer.tick();
+  assert.equal(fake.pending().length, 1, "the first tick once visible reads");
   fake.last().output({ "1-a.md": point("A one"), "2-a.md": point("A two") });
   await flush();
   assert.deepEqual(titles(source), ["A one", "A two"]);

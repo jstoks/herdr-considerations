@@ -128,6 +128,60 @@ test("a watch that settles while the window is hidden doesn't read; the first ti
   assert.notEqual(watch.last(), first);
 });
 
+test("a settle starts the next watch before its one read, so a write during that read isn't missed", async () => {
+  const { fake, watch, source } = setup(undefined, { auto: false });
+  source.show(A);
+  fake.last().answer();
+  await flush();
+  for (const call of fake.pending()) call.answer(); // the read after the first watch starts
+  await flush();
+  const reads = fake.calls.length, first = watch.last();
+  fake.folders[dirA]["2-a.md"] = point("A two");
+  first.fire([`${dirA}/2-a.md`]);
+  await flush();
+  assert.equal(fake.pending().length, 1, "one read");
+  assert.equal(watch.pending().length, 1, "watching again before that read returns");
+  assert.notEqual(watch.last(), first);
+  fake.last().answer();
+  await flush();
+  assert.equal(fake.calls.length, reads + 1, "one read per settle");
+  assert.deepEqual(titles(source), ["A one", "A two"]);
+});
+
+test("the folder is deleted, the next watch rejects, the folder comes back: it is watched again", async () => {
+  const { fake, watch, timer, source } = setup();
+  source.show(A);
+  await flush();
+  delete fake.folders[dirA];
+  watch.last().fire([dirA]);
+  await flush();
+  for (const call of watch.pending()) call.reject(new Error("no such folder")); // started on that settle
+  await flush();
+  assert.equal(source.state.absent, true);
+  fake.folders[dirA] = { "1-a.md": point("A again") };
+  timer.tick();
+  await flush();
+  assert.deepEqual(titles(source), ["A again"]);
+  assert.equal(watch.pending().length, 1);
+  assert.equal(watch.last().path, dirA);
+});
+
+test("a read that finds the folder while the window is hidden reads no more; the first tick once visible does", async () => {
+  const { fake, watch, timer, visible, source } = setup(undefined, { auto: false });
+  source.show(A);
+  visible.set(false);
+  fake.folders[dirA]["2-a.md"] = point("A two");
+  fake.last().output({ "1-a.md": point("A one") }); // read before 2-a.md was written
+  await flush();
+  assert.equal(fake.calls.length, 1, "no read while hidden");
+  visible.set(true);
+  timer.tick();
+  for (const call of fake.pending()) call.answer();
+  await flush();
+  assert.deepEqual(titles(source), ["A one", "A two"]);
+  assert.equal(watch.pending().length, 1);
+});
+
 test("watchFolder throwing is treated as a rejected watch: items shown, the poll still reads", async () => {
   const unhandled = [];
   const onUnhandled = e => unhandled.push(e);

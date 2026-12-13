@@ -136,3 +136,24 @@ test("ticks while the window is hidden still count towards abandoning a read", a
   timer.tick();
   assert.equal(fake.pending().length, 2, "the first tick once visible reads");
 });
+
+test("an exec that never settles: beside it just one more read starts, and the panel keeps saying the read timed out", async () => {
+  const { fake, timer, source } = await shown(R);
+  timer.tick(); // starts a read that never settles
+  const hung = fake.last();
+  for (let i = 0; i < 4; i++) timer.tick(); // abandoned; the tick reads again, and that hangs too
+  assert.equal(fake.pending().length, 2);
+  for (let i = 0; i < 40; i++) timer.tick();
+  await flush();
+  assert.equal(fake.pending().length, 2, "no more reads pile up");
+  assert.equal(source.state.error, "Read timed out");
+  assert.deepEqual(titles(source), ["One"]);
+  hung.timeOut();
+  await flush();
+  timer.tick();
+  assert.equal(fake.pending().length, 2, "once one settles, the next tick reads");
+  fake.last().output({ "1.md": point("One"), "2.md": point("Two") });
+  await flush();
+  assert.equal(source.state.error, null);
+  assert.deepEqual(titles(source), ["One", "Two"]);
+});
