@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
 import { spaces, panes, agents, focused, exec, run, writeTextFile, watchFolder, theme, window, checking, props, openOverlay, closeOverlay, nextCommand } from "herdr";
+import { parse, withStatus } from "./points.js";
 
 const DIR = ".claude/considerations";
 const POLL_MS = 2000;
@@ -41,53 +42,9 @@ async function gitIgnored(folder) {
   return r.code === 0;
 }
 
-function unquote(v) {
-  v = v.trim();
-  if (v.length >= 2 && ((v[0] === '"' && v.endsWith('"')) || (v[0] === "'" && v.endsWith("'")))) return v.slice(1, -1);
-  return v;
-}
-
-export function parse(name, text) {
-  const item = { name, text, title: name.replace(/\.md$/, ""), status: "open", updated: null, summary: text.trim(), resolution: null };
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
-  if (m) {
-    for (const line of m[1].split(/\r?\n/)) {
-      const i = line.indexOf(":");
-      if (i < 0) continue;
-      const key = line.slice(0, i).trim(), value = line.slice(i + 1);
-      if (key === "title") item.title = unquote(value);
-      else if (key === "status") item.status = unquote(value.replace(/\s#.*$/, "")).toLowerCase();
-      else if (key === "updated") item.updated = unquote(value.replace(/\s#.*$/, ""));
-    }
-    item.summary = text.slice(m[0].length).trim();
-  }
-  if (!["open", "done", "skip"].includes(item.status)) item.status = "open";
-  const r = item.summary.match(/^##\s+Resolution\s*$/m);
-  if (r) {
-    item.resolution = item.summary.slice(r.index + r[0].length).trim() || null;
-    item.summary = item.summary.slice(0, r.index).trim();
-  }
-  return item;
-}
-
 function today() {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-// Change status (and updated) in the frontmatter, adding either line if missing.
-export function withStatus(text, status) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) return `---\nstatus: ${status}\nupdated: ${today()}\n---\n\n${text}`;
-  let lines = m[1].split(/\r?\n/), hasStatus = false, hasUpdated = false;
-  lines = lines.map(line => {
-    if (/^status\s*:/.test(line)) { hasStatus = true; return `status: ${status}`; }
-    if (/^updated\s*:/.test(line)) { hasUpdated = true; return `updated: ${today()}`; }
-    return line;
-  });
-  if (!hasStatus) lines.push(`status: ${status}`);
-  if (!hasUpdated) lines.push(`updated: ${today()}`);
-  return `---\n${lines.join("\n")}\n---` + text.slice(m[0].length);
 }
 
 export default class Considerations extends View {
@@ -187,7 +144,7 @@ export default class Considerations extends View {
   setStatus(item, status, cx) {
     const path = `${this.dir()}/${item.name}`;
     cx.spawn(async cx => {
-      try { await writeTextFile(path, withStatus(item.text, status), item.text); }
+      try { await writeTextFile(path, withStatus(item.text, status, today()), item.text); }
       catch (e) {
         const why = String(e).replace(/^Error:\s*/, "");
         this.note = { text: `Couldn't save ${item.name}: ${/stale|match|changed/i.test(why) ? "it changed meanwhile, try again" : why}`, error: true };
