@@ -104,15 +104,12 @@ test("show(B) cancels A's pending watch, and A's watch settling later changes no
   source.show(A);
   await flush();
   const watchA = watch.last();
-  source.show(B);
+  const reads = fake.calls.length, watches = watch.calls.length;
+  source.show(B); // cancelling settles A's watch with [], as Herdr's does
   await flush();
   assert.equal(watchA.cancelled, true);
-  const reads = fake.calls.length, watches = watch.calls.length;
-  watchA.fire([`${dirA}/2-a.md`]); // no-op once cancelled, as Herdr's
-  await flush();
-  assert.equal(fake.calls.length, reads);
-  assert.equal(watch.calls.length, watches);
-  assert.equal(watch.last().path, dirB);
+  assert.deepEqual(fake.calls.slice(reads).map(c => c.dir), [dirB]);
+  assert.deepEqual(watch.calls.slice(watches).map(c => c.path), [dirB]);
   assert.deepEqual(titles(source), ["B one"]);
 });
 

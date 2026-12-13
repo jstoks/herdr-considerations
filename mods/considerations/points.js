@@ -112,13 +112,14 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
   function watch(context) {
     if (!watchFolder || context.on || context.watch || context.unwatchable) return;
     const w = context.watch = watchFolder(context.dir);
-    const ours = () => shown === context && context.watch === w; // false once we cancelled it
+    // We cancel only when leaving the folder (show, stop), so a settle while the folder is
+    // still shown is Herdr's: a change, or a reclaim.
     w.then(() => {
-      if (!ours()) return;
+      if (shown !== context) return;
       context.watch = null;
       read(context);
     }, () => {
-      if (ours()) { context.watch = null; context.unwatchable = true; }
+      if (shown === context) { context.watch = null; context.unwatchable = true; }
     });
   }
 
