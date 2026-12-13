@@ -91,14 +91,19 @@ test("show() with the location already shown starts no read", () => {
   assert.equal(fake.calls.length, 1);
 });
 
-test("a poll tick while a read runs starts no second read", async () => {
+test("a poll tick during a read reads once more after it, so a change made meanwhile shows", async () => {
   const { fake, timer, source } = setup();
-  source.show(A); // as the view's poll does, just before the tick
+  source.show(A);
+  const first = fake.last();
   timer.tick();
-  fake.last().output({ "1-a.md": point("A one") });
+  timer.tick();
+  assert.equal(fake.pending().length, 1, "one read in flight");
+  first.output({ "1-a.md": point("A one") }); // read just before 2-a.md was written
   await flush();
-  assert.equal(fake.calls.length, 1);
-  assert.deepEqual(titles(source), ["A one"]);
+  assert.equal(fake.pending().length, 1, "the tick's read runs after it");
+  fake.last().output({ "1-a.md": point("A one"), "2-a.md": point("A two") });
+  await flush();
+  assert.deepEqual(titles(source), ["A one", "A two"]);
 });
 
 // R1: the poll keeps the shown folder no more than one interval out of date.

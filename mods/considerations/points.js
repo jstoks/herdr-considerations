@@ -160,8 +160,8 @@ export function folderSource({ exec, watchFolder, every, visible = () => true, o
   }
 
   // The poll reads whether or not anything else does, so nothing can leave the panel stale.
-  // A read already running for the shown folder stands in for the tick's read.
-  const poll = every(pollMs, () => { if (visible() && shown && !shown.loading) read(shown); });
+  // A tick during a read asks for one more after it: the running read may predate a change.
+  const poll = every(pollMs, () => { if (visible() && shown) read(shown); });
 
   function stop() {
     stopped = true;
